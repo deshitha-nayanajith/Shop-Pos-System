@@ -111,6 +111,15 @@ app.UseCors("AllowAll");
 app.UseAuthentication();
 app.UseAuthorization();
 
+app.MapGet("/", () => Results.Ok(new
+{
+    service = "GroceryPro Cloud POS & Inventory API",
+    status = "running",
+    swagger = "/swagger"
+}));
+
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
+
 app.MapControllers();
 
 app.Run();

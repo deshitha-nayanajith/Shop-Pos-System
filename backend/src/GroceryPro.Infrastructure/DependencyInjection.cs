@@ -14,15 +14,27 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
     {
-        // Database Connection string: LocalDB fallback or SQL Server / Azure SQL
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Server=(localdb)\\MSSQLLocalDB;Database=GroceryProDB;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
+        var provider = configuration["DatabaseProvider"] ?? "SqlServer";
+        var defaultConnection = configuration.GetConnectionString("DefaultConnection")
+            ?? "Server=.\\SQLEXPRESS;Database=GroceryProDB;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True";
 
-        services.AddDbContext<GroceryProDbContext>(options =>
-            options.UseSqlServer(connectionString, sqlOptions =>
-            {
-                sqlOptions.MigrationsAssembly(typeof(GroceryProDbContext).Assembly.FullName);
-            }));
+        if (string.Equals(provider, "Sqlite", StringComparison.OrdinalIgnoreCase) || defaultConnection.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
+        {
+            var sqliteConnection = configuration.GetConnectionString("SqliteConnection")
+                ?? (defaultConnection.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase)
+                    ? defaultConnection
+                    : "Data Source=grocerypro.db");
+            services.AddDbContext<GroceryProDbContext>(options =>
+                options.UseSqlite(sqliteConnection));
+        }
+        else
+        {
+            services.AddDbContext<GroceryProDbContext>(options =>
+                options.UseSqlServer(defaultConnection, sqlOptions =>
+                {
+                    sqlOptions.MigrationsAssembly(typeof(GroceryProDbContext).Assembly.FullName);
+                }));
+        }
 
         // Application Services
         services.AddScoped<IBarcodeService, BarcodeService>();

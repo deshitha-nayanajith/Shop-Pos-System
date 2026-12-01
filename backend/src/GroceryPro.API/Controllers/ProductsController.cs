@@ -125,11 +125,14 @@ public class ProductsController : BaseApiController
             : (await _context.Locations.FirstOrDefaultAsync(l => l.IsMain))?.Id ?? Guid.Empty;
 
         var productIds = items.Select(p => p.Id).ToList();
-        var stockMap = await _context.StockBalances
+        // Load to memory first — SQLite cannot translate decimal Sum() to SQL
+        var stockRaw = await _context.StockBalances
             .Where(sb => sb.LocationId == locationId && productIds.Contains(sb.ProductId))
+            .Select(sb => new { sb.ProductId, sb.QuantityOnHand })
+            .ToListAsync();
+        var stockMap = stockRaw
             .GroupBy(sb => sb.ProductId)
-            .Select(g => new { ProductId = g.Key, Stock = g.Sum(sb => sb.QuantityOnHand) })
-            .ToDictionaryAsync(x => x.ProductId, x => x.Stock);
+            .ToDictionary(g => g.Key, g => g.Sum(sb => sb.QuantityOnHand));
 
         var resultItems = items.Select(p => new
         {

@@ -78,21 +78,25 @@ public class ReportingService : IReportingService
             });
         }
 
-        // Category sales share
-        var categorySalesRaw = await _context.SaleItems
+        // Category sales share — load to memory first (SQLite decimal Sum() not supported in SQL)
+        var categorySalesItems = await _context.SaleItems
             .Include(si => si.Sale)
             .Include(si => si.Product)
                 .ThenInclude(p => p.Category)
             .Where(si => si.Sale.LocationId == locationId
                       && si.Sale.CreatedAtUtc >= todayUtcStart.AddDays(-30)
                       && si.Sale.Status == SaleStatus.Completed)
-            .GroupBy(si => si.Product.Category.NameEn)
+            .Select(si => new { CategoryName = si.Product.Category.NameEn, si.LineTotal })
+            .ToListAsync();
+
+        var categorySalesRaw = categorySalesItems
+            .GroupBy(si => si.CategoryName)
             .Select(g => new
             {
                 Category = g.Key,
                 Total = g.Sum(x => x.LineTotal)
             })
-            .ToListAsync();
+            .ToList();
 
         decimal totalCatSales = categorySalesRaw.Sum(c => c.Total);
         var categoryShares = categorySalesRaw.Select(c => new CategorySalesShareDto
@@ -102,12 +106,16 @@ public class ReportingService : IReportingService
             Percentage = totalCatSales > 0 ? Math.Round((c.Total / totalCatSales) * 100m, 1) : 0m
         }).ToList();
 
-        // Top 5 selling products
-        var topProducts = await _context.SaleItems
+        // Top 5 selling products — load to memory first (SQLite decimal Sum())
+        var topProductsRaw = await _context.SaleItems
             .Include(si => si.Sale)
             .Include(si => si.Product)
             .Where(si => si.Sale.LocationId == locationId && si.Sale.Status == SaleStatus.Completed)
-            .GroupBy(si => new { si.ProductId, si.Product.Sku, si.Product.NameEn, si.Product.NameSi })
+            .Select(si => new { si.ProductId, si.Product.Sku, si.Product.NameEn, si.Product.NameSi, si.Quantity, si.LineTotal })
+            .ToListAsync();
+
+        var topProducts = topProductsRaw
+            .GroupBy(si => new { si.ProductId, si.Sku, si.NameEn, si.NameSi })
             .Select(g => new TopSellingProductDto
             {
                 Sku = g.Key.Sku,
@@ -118,7 +126,7 @@ public class ReportingService : IReportingService
             })
             .OrderByDescending(tp => tp.TotalRevenue)
             .Take(5)
-            .ToListAsync();
+            .ToList();
 
         return new DashboardStatsDto
         {
@@ -136,7 +144,8 @@ public class ReportingService : IReportingService
 
     public async Task<List<ProductSalesReportDto>> GetProductWiseSalesAsync(Guid locationId, DateTime fromDateUtc, DateTime toDateUtc)
     {
-        return await _context.SaleItems
+        // Load to memory first — SQLite cannot translate decimal Sum() to SQL
+        var rawItems = await _context.SaleItems
             .Include(si => si.Sale)
             .Include(si => si.Product)
                 .ThenInclude(p => p.Category)
@@ -144,7 +153,22 @@ public class ReportingService : IReportingService
                       && si.Sale.CreatedAtUtc >= fromDateUtc
                       && si.Sale.CreatedAtUtc <= toDateUtc
                       && si.Sale.Status == SaleStatus.Completed)
-            .GroupBy(si => new { si.ProductId, si.Product.Sku, si.Product.NameEn, si.Product.NameSi, CategoryName = si.Product.Category.NameEn })
+            .Select(si => new
+            {
+                si.ProductId,
+                si.Product.Sku,
+                si.Product.NameEn,
+                si.Product.NameSi,
+                CategoryName = si.Product.Category.NameEn,
+                si.Quantity,
+                si.LineTotal,
+                si.UnitCost,
+                si.Profit
+            })
+            .ToListAsync();
+
+        return rawItems
+            .GroupBy(si => new { si.ProductId, si.Sku, si.NameEn, si.NameSi, si.CategoryName })
             .Select(g => new ProductSalesReportDto
             {
                 Sku = g.Key.Sku,
@@ -157,7 +181,7 @@ public class ReportingService : IReportingService
                 GrossProfit = g.Sum(x => x.Profit)
             })
             .OrderByDescending(r => r.TotalRevenue)
-            .ToListAsync();
+            .ToList();
     }
 
     public async Task<List<CashierPerformanceDto>> GetCashierPerformanceAsync(Guid locationId, DateTime fromDateUtc, DateTime toDateUtc)

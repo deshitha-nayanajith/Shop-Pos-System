@@ -33,10 +33,19 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 
-## SQL Server data
+## SQL Server & SQLite data
 sqlserver-data/
 *.mdf
 *.ldf
+*.db
+*.db-shm
+*.db-wal
+
+## Publish artifacts & local production overrides
+publish/
+publish.zip
+**/appsettings.Production.json
+/appsettings.json
 
 ## Logs & Temp files
 logs/
